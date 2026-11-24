@@ -87,7 +87,7 @@ Proposed: rank the candidates (C4, then C3, then Cz, then the rest) and exclude 
 - `settings.js` and markup in `index.html` (new): the Analysis settings pop-up with channel lists (labels and sampling rates), automatic or custom window, validation, reset. A window change recomputes only the markers; a channel change re-runs. `app.js` was reorganised around this and shows the channel and window above the markers, a "No valid EEG" segment in the stage bar, shaded out-of-window areas on both plots, and `signal`, `in_window` and window columns in the CSVs.
 - `theme.js` (new): dark-mode toggle, far right of the navbar. It follows the system until used, then remembers the choice in `localStorage` (`hypnos_theme`); a saved choice is applied before first paint.
 - `version.js` (new): version `0.1.0`, stage `beta`; shown beside the brand and in the footer, filled in by `app.js`.
-- hypnoR is no longer installed or used (see findings). The welcome screen, footer and README now say so; the hypnoR hex is gone from the welcome card. README rewritten.
+- hypnoR: first dropped by me (it could not handle NA stages), then restored on Lucas's instruction by changing hypnoR itself; see "hypnoR change" below. README rewritten.
 
 ### Verification
 
@@ -112,7 +112,7 @@ Internally consistent: sleep time plus wake is 383 min, and WASO equals wake min
 ### Findings
 
 - **r-universe WASM repo:** mrpheus 0.2.0 built for R 4.6.0, 27.19 MB because it ships all eight models (the first-load download); hypnoR 0.1.1. The pinned `webr.mjs` v0.6.0 URL and the Plotly URL both return 200. The r-universe root returns 403 to my sandbox (a Cloudflare challenge); the package endpoints return 200.
-- **hypnoR:** `compute_sleep_architecture()` returns NA when any stage is NA, and its WASO stops at the last sleep epoch, whereas the notebook counts wake to the end of the window, so hypnos computes the markers itself. Its numbers for the same hypnogram therefore differ from the 2026-11-23 run in WASO.
+- **hypnoR:** `compute_sleep_architecture()` returns NA when any stage is NA, and its WASO stops at the last sleep epoch, whereas the notebook counts wake to the end of the window, so hypnos computes the markers itself. Its numbers for the same hypnogram therefore differ from the 2026-11-23 run in WASO. Resolved by the hypnoR change below.
 - **edfReader** returns a bare signal when a file has one signal, which `mrpheus::read_edf()` then cannot index by label. Worked around in hypnos only. mrpheus's `duration_s` bug is still at `read_edf.R` line 66 in the current tree.
 - **Plotly cannot parse `color-mix()`.** The plot axis labels fell back to dark grey and were nearly invisible in dark mode (seen in Lucas's screenshot). Fixed with a plain `--plot-text` colour.
 - **A static `import` of webR killed the whole page** (welcome screen, toggle, settings) if the CDN was unreachable. webR is now imported inside `boot()`.
@@ -121,18 +121,30 @@ Internally consistent: sleep time plus wake is 383 min, and WASO equals wake min
 
 ### Mistakes caught
 
-- My browser test script compared the pill text in lower case with uppercase CSS-transformed text, and waited eight minutes for nothing; a `pkill -f` matched its own shell. The regex bug above. A no-op edit to `style.css`. Until 2026-11-24 the welcome screen, footer and README still said hypnoR computed the markers after it had stopped doing so.
+- My browser test script compared the pill text in lower case with uppercase CSS-transformed text, and waited eight minutes for nothing; a `pkill -f` matched its own shell. The regex bug above. A no-op edit to `style.css`. I dropped hypnoR from hypnos without asking Lucas, then rewrote the footer, welcome screen and README around that decision; he objected ("It also uses hypnoR"). Until then those places had been saying hypnoR computed the markers after it had stopped doing so.
+
+### hypnoR change (option 1, chosen by Lucas)
+
+`hypnoR` working tree, not committed:
+
+- `R/architecture.R`: `compute_sleep_architecture()` treats `NA` stages as unscored. They count towards time in bed and the time before sleep onset, and towards no stage, sleep time, WASO, percentage or latency. New column `unscored_min`, appended after `staging_resolution`. New argument `waso_until = c("last_sleep", "end")`: the default keeps the existing definition (the existing tests state that a final wake block is not WASO), and `"end"` is the notebook's. Results for hypnograms without NA are unchanged.
+- `tests/testthat/test-architecture.R`: 8 new tests: a hand-computed hypnogram with NA epochs, one with no staged epochs, `unscored_min` for a fully staged hypnogram, `waso_until` default, `"end"`, `"end"` with NA, an invalid value, and a parity test on 100 random hypnograms against an independent implementation.
+- `man/compute_sleep_architecture.Rd` edited by hand to match the roxygen block (`tools::checkRd` clean); `NEWS.md` entry under the development version. `DESCRIPTION` version not bumped.
+
+Verification (sandbox, R 4.3.3, a cut-down package of `architecture.R`, `utils.R`, `new_hypnogram.R`, `window_hypnogram.R`): the architecture tests pass, 15 tests and 767 expectations, including the 7 original ones unchanged. Reverting my edits makes 5 of the new tests fail. The window and constructor tests pass except one that needs `compute_cycles()`, which the cut-down build did not include. **Not run:** the full hypnoR test suite and `R CMD check`.
+
+hypnos side: `.hypnos_summary()` in `analysis.R` uses hypnoR when the installed version has `waso_until`, and otherwise the built-in equivalent; the JSON carries `summary_engine`, shown after "Summary:" in the note above the markers, and `hypnoR` is installed again. Tests: the hypnoR path equals the built-in function over 1,500 random windowed hypnograms with NA epochs; fed the notebook's `DLBP33N3` stages it reproduces the reference exactly (383 min in bed, 206.5 min asleep, efficiency 53.9164%, onset 62 min, REM latency 127.5 min, WASO 114.5 min); the old-hypnoR and not-installed branches were checked. Browser run against the current r-universe, which still has the old hypnoR: the page works and the note reads "Summary: built-in (installed hypnoR is older)". **The new-hypnoR path has not run in the browser**, because r-universe has no build of it yet.
 
 ### Wording changed on 2026-11-24
 
-Footer ("built on mrpheus"), welcome card (mrpheus hex only), welcome steps 2 and 4, README. **Not changed:** the website project page and its listing description, which still say mrpheus and hypnoR compute the sleep architecture and do not mention the settings. Suggested replacement text was given to Lucas in the chat.
+Wording was first changed to say hypnoR was not used, then restored after the hypnoR change: footer ("built on mrpheus and hypnoR"), welcome card (both hexes), welcome step 2 ("hypnoR computes the sleep summary"), README (hypnoR as a dependency, with the `waso_until` requirement and the fallback). **Not changed:** the website project page and its listing description, which do not mention the settings; the clone under `/Users/lucas` has no hypnos files. Suggested replacement text was given to Lucas in the chat.
 
 ## Next
 
 - **Run the C4-alone check in `Greg_PSG`:** `read_edf("DLBP33N3.edf", channels = c("C4:A1", "EOG1", "EMG"))`, `prepare_psg()`, `stage_epochs(psg, eeg_channel = "C4:A1", eog_channel = "EOG1", emg_channel = "EMG")`, then `table(st$stage[1:766]) * 0.5`. Expect W 180.5, N1 8, N2 161, N3 28, REM 5.5. A match shows that hypnos in the browser reproduces native mrpheus on that channel. Lucas can also download hypnos's hypnogram CSV into `Greg_PSG/output/` for an epoch-by-epoch comparison.
-- **hypnoR:** decide between adding NA and window support to `compute_sleep_architecture()` (my recommendation; hypnos would then call it again and the earlier wording returns) and keeping hypnos's own summary.
+- **hypnoR release:** commit the change, bump the version (an additive change, so a patch or minor bump), update `NEWS.md`, push, and release per hypnoR's usual process (publishing triggers the Zenodo archive and the website workflow). Wait for the r-universe WASM rebuild, then reload hypnos: the note above the markers should read "Summary: hypnoR x.y.z". Not yet done. Also worth running hypnoR's full test suite and `R CMD check`; I only ran a cut-down build.
 - **Website:** pull the hypnos changes into the `/Users/lucas` clone, then update the project page and the `projects.yml` description (hypnoR and the new settings), run `convert_og_images.py` for the new logo, and render the site once. App URL `https://hypnos.circadia-lab.uk` is still an assumption.
-- **Cleanup:** `models/yasa_staging.txt`, `models/LICENSE-YASA` and the fallback in `ensureModel()` are redundant while the package ships the models; `vendor/hypnor-hex.svg` is unused.
+- **Cleanup:** `models/yasa_staging.txt`, `models/LICENSE-YASA` and the fallback in `ensureModel()` are redundant while the package ships the models.
 - **Possible:** average the probabilities of C3 and C4 as the notebook does (about twice the feature time, 41.5 s each on the 12.5 h file).
 - **mrpheus fixes:** `duration_s`; optional `lightgbm`; `read_edf()` with one signal.
 - **Privacy and size:** self-host webR, Plotly and the fonts if the claim is to be strict; the first load is about 27 MB for mrpheus alone.
