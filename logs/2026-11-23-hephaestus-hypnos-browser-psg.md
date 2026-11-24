@@ -1,14 +1,14 @@
 # Work log: hypnos, in-browser PSG metrics from an EDF file (webR)
 
 **Minion:** Hephaestus
-**Date:** 2026-11-23
+**Date:** 2026-11-23 to 2026-11-24 (one chat)
 **Chat:** HEPHAESTUS - hypnos browser PSG metrics (title proposed; Lucas applies it from the chat menu)
 **Repo touched:** `hypnos` and `website` (the website changes are listed below). Read only: `mrpheus`, `hypnoR`.
 **Requested by Lucas:** a page that runs in the browser, takes an EDF file and returns standard PSG markers, with no data sent to a server; design to match the Circadia website; LightGBM workaround in hypnos only, mrpheus left alone for now.
 
 ## Status
 
-Runs end to end on `DLBP33N3.edf` (786.4 MiB, 44 signals), per Lucas's report. I have no browser, so every runtime fact below comes from log lines or screenshots Lucas sent. Written but not seen by me: the layout changes after the two-column version, the Plotly plots, the icons, the welcome screen, the footer and the logo (Lucas called the spectrogram version and the latest logo good). Not run: the website changes. Git state at the last `git status` Lucas pasted: `style.css` and `vendor/hypnor-hex.svg` modified; `favicon.png`, `logo.png` (copies of the lab logo, now unused) and `models/` untracked. The `models/` decision, and a YASA licence file beside it, is open.
+Runs end to end on `DLBP33N3.edf` (786.4 MiB, 44 signals), per Lucas's report. As of 2026-11-24 it has analysis settings, signal validity handling and an analysis window, a dark-mode toggle and a version with a beta tag; see the 2026-11-24 section, which supersedes the pipeline, the first `DLBP33N3` numbers and the channel-selection notes below. On 2026-11-23 I had no browser; on 2026-11-24 I ran the page in headless Chromium in my sandbox (webR 0.6.0, the r-universe mrpheus 0.2.0) on a synthetic recording, and Lucas ran the real file and sent screenshots. Not yet done: the check of hypnos against native `stage_epochs()` on the same channel (needs Lucas's machine), the website page update (the clone under `/Users/lucas` has no hypnos files), and a first Netlify deploy that I know of.
 
 ## What was built (`hypnos/`)
 
@@ -32,7 +32,7 @@ Runs end to end on `DLBP33N3.edf` (786.4 MiB, 44 signals), per Lucas's report. I
 - `projects/images/hypnos_logo.svg` and `hypnos-icon.svg` (the small-size variant) are the same logo as in the app.
 - Assumptions and gaps: the app URL `https://hypnos.circadia-lab.uk` is assumed from the naming pattern; `hypnos_logo_og.png` does not exist until `convert_og_images.py` is run, and the project page refers to it; there is no `zenodo.yml` entry, because the hypnos repo has no `.zenodo.json` or `CITATION.cff`; the Quarto site has not been rendered.
 
-## Pipeline as it stands
+## Pipeline as first built (2026-11-23; the current one is in the 2026-11-24 section)
 
 1. **Channel extraction in JS.** The EDF header is read; the first EEG, EOG and EMG label are chosen with `prepare_psg()`'s patterns and precedence (here `F3:A2`, `EOG1`, `EMG`). A reduced plain EDF with only those signals is built from 32 MB slices of the file: 66 MB from 786 MiB. It is written to webR's `/tmp`.
 2. `read_edf()` (0.2 s header, 7.4 s load), `prepare_psg()` (1,500 epochs, 4.3 s).
@@ -61,7 +61,7 @@ Runs end to end on `DLBP33N3.edf` (786.4 MiB, 44 signals), per Lucas's report. I
 - `logo.png` and `favicon.png` (the Circadia lab logo, copied from `website/` earlier) are no longer used by the page and can be deleted.
 - If `models/yasa_staging.txt` is committed to hypnos, YASA's BSD 3-Clause notice should sit beside it (`models/LICENSE-YASA`). Not written, because I could not confirm the exact text.
 
-## Future improvement: EEG channel selection
+## EEG channel selection (written 2026-11-23, implemented 2026-11-24; see below)
 
 Current logic (`pickChannels()` in `app.js`, then `hypnos_features()` in `analysis.R`): the header labels are tested in file order against `EEG|C3|C4|F3|F4|O1|O2|Fpz|Pz`, then `EOG|ROC|LOC`, then `EMG|chin|Chin` (case-sensitive substrings, the same as `prepare_psg()`), and the first match of each type is loaded. R then takes the first non-flat EEG channel from the reduced file, which is the one already chosen. On `DLBP33N3` this picked `F3:A2`.
 
@@ -73,11 +73,68 @@ Weaknesses:
 
 Proposed: rank the candidates (C4, then C3, then Cz, then the rest) and exclude labels such as `SpO2` in `pickChannels()`, leaving mrpheus alone. Optionally, let the user choose the channel in the page. Re-check the markers on `DLBP33N3` afterwards, because the channel may explain part of the unusual values.
 
+## 2026-11-24: analysis settings, signal validity and analysis window
+
+**Why.** The Greg_PSG notebook for the same recording (`psg_DLBP33N3.qmd`) shows that the central EEG is flat for hours: 687 of 1,500 epochs have no valid EEG, from about 6.4 h. hypnos staged those epochs as wake and counted them as time in bed. That, more than the channel, explains the odd markers of 2026-11-23 (efficiency 27.4%, WASO 481.5 min).
+
+**Lucas's decisions.** Follow the notebook; give the user a button and pop-up to adjust the window and the channels; dark-mode toggle at the far right (he first asked for the far left, then moved it); version 0.1.0 with a beta tag, kept small.
+
+### Built (`hypnos/`)
+
+- `analysis.R`: a signal-validity stage (flat, clipped or ok per epoch), the notebook's automatic window (first epoch with a signal to the first 60 minutes of consecutive flat epochs), the notebook's `sleep_summary()` for the markers (plus N3 latency and stage percentages), exact-match channel patterns for `prepare_psg()`, a wrap for single-signal files, `hypnos_reset()` and `hypnos_trim()` to limit memory, and a markers call that takes an optional window. Flat epochs are not staged and are blank in the spectrogram.
+- Staging aligned with mrpheus 0.2.0 (done earlier on 2026-11-24): the classifier is chosen from the channels present (`yasa_<key>.txt.gz`, eight models) and features are rounded to float32 before prediction, as `stage_epochs()` does.
+- `channels.js` (new): header reading and the default channel choice: C4, then C3, then Cz, then the first label that looks like EEG, never an oximetry channel; EOG and EMG as in `prepare_psg()`.
+- `settings.js` and markup in `index.html` (new): the Analysis settings pop-up with channel lists (labels and sampling rates), automatic or custom window, validation, reset. A window change recomputes only the markers; a channel change re-runs. `app.js` was reorganised around this and shows the channel and window above the markers, a "No valid EEG" segment in the stage bar, shaded out-of-window areas on both plots, and `signal`, `in_window` and window columns in the CSVs.
+- `theme.js` (new): dark-mode toggle, far right of the navbar. It follows the system until used, then remembers the choice in `localStorage` (`hypnos_theme`); a saved choice is applied before first paint.
+- `version.js` (new): version `0.1.0`, stage `beta`; shown beside the brand and in the footer, filled in by `app.js`.
+- hypnoR is no longer installed or used (see findings). The welcome screen, footer and README now say so; the hypnoR hex is gone from the welcome card. README rewritten.
+
+### Verification
+
+- **Against the notebook.** The vectorised validity check equals the notebook's per-epoch code (400 epochs including exact 50% ties, saturated epochs and a partial last epoch); the window rule equals the notebook's for gaps of 119, 120 and 121 epochs and 200 random patterns; the summary equals the notebook's function on 3,000 random hypnograms. Fed the notebook's stages and flags for `DLBP33N3`, it reproduces the reference exactly: window epochs 1 to 766, time in bed 383 min, sleep time 206.5 min, efficiency 53.9164%, onset latency 62 min, REM latency 127.5 min, WASO 114.5 min, and the minutes per stage. A test caught a bug in my first label-escaping regex (`.` was not literal); fixed.
+- **Against hypnoR's formulas** (no NA stages): every field equal except WASO, which differs only by the wake after the last sleep epoch.
+- **Models.** All eight gzipped models parse; the R predictor matches Python LightGBM 4.7.0 on float32 inputs (largest probability difference 4.4e-16, same predicted class in every row, 2,650 reference rows and 2,650 stress rows per model). Float64 against float32 inputs flipped no class.
+- **Browser test** (headless Chromium, webR 0.6.0, r-universe mrpheus 0.2.0, a synthetic 4 h EDF with `SpO2` listed first and the EEG flat from 2.5 h): engine ready in 25 s; default EEG `C4:A1`; automatic window 0 to 2.5 h; a custom window applied in 0.8 s without re-running; duplicate channels and bad windows rejected; an EEG-only run (one signal) completed; both CSVs had the new columns. The synthetic stages are noise, so this tests the plumbing only. Theme toggle: follows the system, flips, persists across reload, ignores a later system change, follows it again if no choice was made.
+- **Real file** (Lucas's screenshots), hypnos on `C4:A1` + `EOG1` + `EMG`, against the notebook's C3 and C4 averaged:
+
+| | hypnos | notebook |
+|---|---|---|
+| Window | 0.00 to 6.38 h, 383 min | 766 epochs, 383 min |
+| Total sleep time | 202.5 min | 206.5 min |
+| Sleep efficiency | 52.9% | 53.9% |
+| Sleep onset latency | 108.5 min | 62 min |
+| Wake after sleep onset | 72.0 min | 114.5 min |
+| REM latency | 84.0 min | 127.5 min |
+| Wake / N1 / N2 / N3 / REM | 180.5 / 8 / 161 / 28 / 5.5 min | 176.5 / 8 / 155.5 / 31.5 / 11.5 min |
+
+Internally consistent: sleep time plus wake is 383 min, and WASO equals wake minus onset latency (180.5 - 108.5 = 72.0, as 176.5 - 62 = 114.5 in the notebook). The gaps in onset, WASO and REM probably come from one channel against two averaged; not proven. The variants file in `Greg_PSG/output` holds the consensus runs, not a C4-alone run, so it cannot settle this.
+
+### Findings
+
+- **r-universe WASM repo:** mrpheus 0.2.0 built for R 4.6.0, 27.19 MB because it ships all eight models (the first-load download); hypnoR 0.1.1. The pinned `webr.mjs` v0.6.0 URL and the Plotly URL both return 200. The r-universe root returns 403 to my sandbox (a Cloudflare challenge); the package endpoints return 200.
+- **hypnoR:** `compute_sleep_architecture()` returns NA when any stage is NA, and its WASO stops at the last sleep epoch, whereas the notebook counts wake to the end of the window, so hypnos computes the markers itself. Its numbers for the same hypnogram therefore differ from the 2026-11-23 run in WASO.
+- **edfReader** returns a bare signal when a file has one signal, which `mrpheus::read_edf()` then cannot index by label. Worked around in hypnos only. mrpheus's `duration_s` bug is still at `read_edf.R` line 66 in the current tree.
+- **Plotly cannot parse `color-mix()`.** The plot axis labels fell back to dark grey and were nearly invisible in dark mode (seen in Lucas's screenshot). Fixed with a plain `--plot-text` colour.
+- **A static `import` of webR killed the whole page** (welcome screen, toggle, settings) if the CDN was unreachable. webR is now imported inside `boot()`.
+- **The navbar overflowed on phones** even before the toggle. Under 600 px the links are icons only, the version number is hidden, and under 360 px the whole tag is hidden in the navbar (the footer still shows it).
+- **Two clones.** The website clone under `/Users/lucas` has no `projects/hypnos/`; the website changes of 2026-11-23 were made in the clone under `/Users/lucasfranca`. Pull and merge before editing the page.
+
+### Mistakes caught
+
+- My browser test script compared the pill text in lower case with uppercase CSS-transformed text, and waited eight minutes for nothing; a `pkill -f` matched its own shell. The regex bug above. A no-op edit to `style.css`. Until 2026-11-24 the welcome screen, footer and README still said hypnoR computed the markers after it had stopped doing so.
+
+### Wording changed on 2026-11-24
+
+Footer ("built on mrpheus"), welcome card (mrpheus hex only), welcome steps 2 and 4, README. **Not changed:** the website project page and its listing description, which still say mrpheus and hypnoR compute the sleep architecture and do not mention the settings. Suggested replacement text was given to Lucas in the chat.
+
 ## Next
 
-- Check the markers on a recording with a trusted hypnogram before anyone relies on them.
-- EEG channel selection, above.
-- Decide on the mrpheus fixes (`duration_s`, optional `lightgbm`, model in the WASM build).
-- Further markers (spindles, slow oscillations, band power per stage, AHI/ODI, HRV) need a cheaper preprocessing step first, probably downsampling before filtering.
-- Self-host webR, Plotly and the fonts, and pin the webR version, if the privacy claim is to be strict.
-- Review the footer disclaimer and licence wording.
+- **Run the C4-alone check in `Greg_PSG`:** `read_edf("DLBP33N3.edf", channels = c("C4:A1", "EOG1", "EMG"))`, `prepare_psg()`, `stage_epochs(psg, eeg_channel = "C4:A1", eog_channel = "EOG1", emg_channel = "EMG")`, then `table(st$stage[1:766]) * 0.5`. Expect W 180.5, N1 8, N2 161, N3 28, REM 5.5. A match shows that hypnos in the browser reproduces native mrpheus on that channel. Lucas can also download hypnos's hypnogram CSV into `Greg_PSG/output/` for an epoch-by-epoch comparison.
+- **hypnoR:** decide between adding NA and window support to `compute_sleep_architecture()` (my recommendation; hypnos would then call it again and the earlier wording returns) and keeping hypnos's own summary.
+- **Website:** pull the hypnos changes into the `/Users/lucas` clone, then update the project page and the `projects.yml` description (hypnoR and the new settings), run `convert_og_images.py` for the new logo, and render the site once. App URL `https://hypnos.circadia-lab.uk` is still an assumption.
+- **Cleanup:** `models/yasa_staging.txt`, `models/LICENSE-YASA` and the fallback in `ensureModel()` are redundant while the package ships the models; `vendor/hypnor-hex.svg` is unused.
+- **Possible:** average the probabilities of C3 and C4 as the notebook does (about twice the feature time, 41.5 s each on the 12.5 h file).
+- **mrpheus fixes:** `duration_s`; optional `lightgbm`; `read_edf()` with one signal.
+- **Privacy and size:** self-host webR, Plotly and the fonts if the claim is to be strict; the first load is about 27 MB for mrpheus alone.
+- **Further markers:** spindles, slow oscillations and band power run on the raw signal in the notebook, so no `preprocess_psg()` is needed; their speed in WASM is unknown.
+- **Smaller:** put the version in the CSV exports; review the footer disclaimer and licence wording; Zenodo entry once the repo has `.zenodo.json` and `CITATION.cff`.
