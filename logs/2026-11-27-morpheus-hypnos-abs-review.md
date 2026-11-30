@@ -50,11 +50,18 @@ Evidence labels: **read** means read from code and not run; **inferred** means r
 - Findings 1 and 2 may matter little for files that start at lights out and end at lights on. Without such a file to test, that is unestablished.
 - If hypnos is meant only as a research tool, the missing ABS items are a scope choice, not a defect. The case for alignment is mainly naming and metadata (findings 4 and 5), which cost little.
 
-## Suggestions not handed to Hephaestus
+## Queued for Hephaestus after the first handoff
 
-- Persistent-sleep latency alongside sleep onset latency: a change in hypnoR first, so a decision for Lucas.
-- Retitle the README "Sleep architecture metrics", or add a coverage table like the one above: a decision for Lucas.
-- SpO2 summaries (mean, minimum, maximum, time below 90%, items 7.64 to 7.67) when an SpO2 channel exists; dropout handling needed first.
+Added to the handoff as Q1 to Q4 at Lucas's request, each gated by a decision of his:
+
+- Q1: Lights Off and Lights On from EDF+ annotations (finding 1; larger change, because `edf.js` drops the annotations channel).
+- Q2: persistent-sleep latency alongside sleep onset latency (finding 3), a change in hypnoR first.
+- Q3: retitle the README "Sleep architecture metrics", or add a coverage table like the one above.
+- Q4: SpO2 summaries (mean, minimum, maximum, time below 90%, items 7.64 to 7.67), design note on dropout handling first.
+
+## Not handed to Hephaestus
+
+- Heart rate summaries (items 8.1 and 8.2): needs R-peak detection.
 - Validation of the ABS-recommended markers against manually scored data, bias and limits of agreement per marker, stratified by age and sleep-disordered breathing: planning belongs to Prometheus.
 
 ## Notes on the paper (if item numbers are cited)
@@ -66,5 +73,5 @@ Evidence labels: **read** means read from code and not run; **inferred** means r
 
 ## Next
 
-- Hephaestus: findings 1, 2, 4, 5 and 6, per the handoff.
+- Hephaestus: findings 1, 2, 4, 5 and 6, per the handoff, then Q1 to Q4 as Lucas releases them.
 - Lucas: the decisions listed in the handoff.
