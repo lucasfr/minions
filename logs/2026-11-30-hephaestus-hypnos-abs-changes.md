@@ -87,7 +87,7 @@ Read first: `index.html`, `edf.js`, `tests/r/test-window.R`, then `analysis.R`, 
 
 ## Issues noticed, left untouched
 
-- `README.md`: step 3 still says the window "follows `psg_DLBP33N3.qmd`"; the trailing trim now goes beyond the notebook's rule. The Features bullet ("ends where the signal is lost for good") and the CSV export bullet ("the markers, with the channel and window used") are out of date. The markers table still says "Time in bed | Length of the analysis window".
+- `README.md`: the Features bullet ("ends where the signal is lost for good") and the CSV export bullet ("the markers, with the channel and window used") are out of date. The markers table still says "Time in bed | Length of the analysis window".
 - Title and welcome text say "Standard polysomnography metrics" (Morpheus flagged it; Lucas decides).
 - A window with no sleep hides the `sol_min`, `waso_min` and `pct_*` cards, but the CSV says `NA` for them.
 - `.hypnos_epoch_state()`: `max` and `min` with `na.rm = TRUE` on an all-NA signal give `-Inf` and a warning.
