@@ -136,8 +136,37 @@ These only change labels that were `OTHER` before. Not changed: the SHHS `SOUND`
 
 **Noticed, not fixed.** `read_annotations()` gives an unhelpful error on an empty or non-EDF file instead of saying so.
 
+## Second follow-up (2026-12-07): fixes to the noticed-not-fixed list
+
+Lucas asked for the items noted above and in the first follow-up to be fixed before any version bump. All are in his working tree, **not committed**.
+
+**First batch.**
+
+- `read_edf()` header names and duration: asked for `physicalMinimum`, `physicalMaximum`, `prefiltering`, which edfReader names `physicalMin`, `physicalMax`, `preFilter`, so `$channels` lacked `phys_min`, `phys_max`, `prefilter` (the tibble drops NULL columns without an error). Also `duration_s` was `numeric(0)` (it used `hdr$nrOfRecords`; the field is `nRecords`); now `nRecords * recordDuration`. The `$channels` documentation also named digital min and max, which were never there; corrected. hypnos uses only `label` and `sample_rate` from `read_edf()`.
+- `read_annotations()` errors: empty file (both formats), a `.xml` with no markup, an EDF header edfReader cannot read. A text or HTML file named `.edf` already got edfReader's "not an EDF or BDF file".
+- `eeg_pattern` now also matches `Fp1`, `Fp2`, `Fz`, `Cz`, `P3`, `P4`, `F7`, `F8`, `T3` to `T8`, `P7`, `P8` (were `OTHER`); `A1`, `A2`, `M1`, `M2` stay `OTHER`. This changes old outputs for recordings with those labels (default EEG channel lists, `preprocess_psg()` band-pass, the first EEG channel `stage_epochs()` uses). hypnos passes exact patterns and is unaffected.
+- `airflow_pattern` also matches `nasal` and `NASAL`: Sleep-EDF's `Resp oro-nasal` is `AIRFLOW` (was `OTHER`).
+- `LEG_EMG` is tested before `EMG`: `EMG Leg` is `LEG_EMG`, so `stage_epochs()` no longer picks a leg channel as chin EMG. This reverses the earlier decision to keep `EMG` first; Lucas was told and the change is in the working tree. hypnos stages by label, so only the type of such a channel changes.
+- Help pages of `detect_apneas()`, `compute_odi()` and `compute_hrv_sleep()`, the README introduction and the pkgdown home text say experimental.
+
+**Second batch.**
+
+- Pattern review against public documentation of more datasets (montage tables on sleepdata.org for SHHS, MESA, CHAT and WSC; not real files). It found real misses, not only unchecked patterns: WSC's harmonised lower-case labels (`spo2`, `thorax`, `position`, `snore`, `flow`, `nas_pres`, `lleg_r`, `sum`), MESA's `HR` and `DHR`, CHAT's `SUM`. Added: lower-case `spo2|sao2`, `thor`, `leg`, `pos`, `snor`; `nas_pres`; `SUM|sum`; `HR` and `DHR` as whole words (`THR` and `CHRONO` stay `OTHER`). A lower-case `abdo` was added and removed again, because no public label uses it. `OxStatus`, `OX STAT`, `Light` stay `OTHER`.
+- `SOUND`: NSRR says the SHHS sound channel was optional and mostly not used (it picked up the bed partner); CFS lists a `Sound` channel at 256 Hz. `Sound|SOUND` is now in `snore_pattern` (typed `SNORE`, documented as a microphone channel). This is a judgement: it is the closest existing type.
+- `prepare_psg()` epoch length: epochs were cut with `epoch_s * rate` samples unrounded, which keeps `floor(...)` of them, so a rate with a rounding error (for example 9.999999999999998 Hz) lost a sample per epoch (299 for 300) and a rate giving 4.6 samples per epoch gave 4 where the detectors expect 5. Now `round(epoch_s * rate)` for the epoch count and every channel. Unchanged when epochs hold a whole number of samples.
+- A channel that is not in the channel map: `.psg_signal()`, `compute_spindles()` and `compute_slow_oscillations()` say so (it was "argument is of length zero" or "missing value where TRUE/FALSE needed"). In `compute_slow_oscillations()` this is a two-line input check before the filter band check; the detection code is untouched.
+- `compute_ahi()` counts only `apnea` and `hypopnea` events (every row if there is no `type` column). The stub returns no events, so no result changes today.
+- `read_edf()` has the same clear errors as `read_annotations()` (empty file, unreadable header), through one internal `.read_edf_header()`.
+
+**Tests and checks (sandbox).** New: `test-read_edf.R`, `test-compute_ahi.R`, `helper-edfplus.R` (the EDF+ writer, moved out of `test-read_annotations.R`), plus additions to `test-prepare_psg-types.R` and `test-read_annotations.R`. Each new rule put back out one at a time fails a test (one harness mistake, mutating the roxygen comment instead of the default argument, was found and fixed on the way; the unevidenced `abdo` mutation survived and was removed). Suite: 26 files, 374 tests, 952 expectations, 0 failures, 0 skipped. `R CMD check --no-manual --ignore-vignettes`: tests OK, Rd usage, cross-references and contents OK, Status 1 WARNING (sandbox locale) and 1 NOTE (installed size). `R CMD build` with vignettes: "creating vignettes ... OK". `pkgdown::check_pkgdown()`: no problems. The 11 files changed in the last batch were compared byte for byte with the tested copy on Lucas's disk: identical.
+
+**Not verified.** Nothing run in WebAssembly; the pkgdown site itself was not built; the README, `_pkgdown.yml`, `sleep-staging.Rmd`, `test-read_annotations.R`, `helper-edfplus.R`, `compute_hrv_sleep.R` and the three small Rd pages changed in the first batch were not compared byte for byte (Lucas runs the suite on his machine); SpO2 and pulse patterns are checked against montage tables, not real files.
+
+**Noticed, not fixed.** `E1` and `E2` (the AASM EOG names, used by CHAT and WSC) are not matched by `eog_pattern`, so those recordings have no EOG channel for `stage_epochs()` by default; widening it would change old outputs. The version in `pending-wiring.md` was 0.2.1 and is now open.
+
 ## For Lucas
 
-1. Commit the follow-up changes (not committed).
+1. Run the full suite and `devtools::check()`, then commit the pending changes (nothing from the two follow-ups is committed unless you have done it).
 2. Optional: try `read_annotations()` on one real NSRR XML when you have access to one.
-3. Version and release stay with you.
+3. Decide on `E1`/`E2` in `eog_pattern`.
+4. Version and release stay with you.

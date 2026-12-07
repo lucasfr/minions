@@ -2,7 +2,7 @@
 
 A living record, not a dated work log. Hephaestus adds an entry when a function is written in a package that hypnos (or another package) will call, and updates its status when the release is out and the wiring is done. Dated work logs say what was done in a session; this file says what is still waiting.
 
-**Last updated:** 2026-11-30 (Hephaestus)
+**Last updated:** 2026-12-07 (Hephaestus)
 
 ## Open
 
@@ -10,11 +10,11 @@ A living record, not a dated work log. Hephaestus adds an entry when a function 
 
 | | |
 |---|---|
-| **Status** | Written, not committed, not released. |
+| **Status** | Committed and pushed (`compute_spo2()` commit `6889f53`), not released. |
 | **Written in** | `mrpheus`: `R/compute_spo2.R`, `man/compute_spo2.Rd`, `man/summarise_spo2.Rd`, `NAMESPACE` (two exports), `_pkgdown.yml` (new "Oximetry" section), `NEWS.md` (new "development version" section), `tests/testthat/test-compute_spo2.R`. |
 | **Verified** | The new tests in isolation, in a sandbox (22 tests, 69 expectations, 0 failures; six deliberate breakages each failed some). Parity with hypnos's own code over random signals with every kind of dropout, at 1 Hz and 25 Hz, two ranges: `hypnos/tests/r/test-spo2-mrpheus.R`, 8 tests, 828 expectations, run against a stub package holding only these two functions, not the real mrpheus build. |
-| **Not verified** | The full mrpheus test suite and `R CMD check` with the new files. A real mrpheus build with `prepare_psg()` output on a real recording. The pkgdown build. |
-| **Needed to release** | Lucas: version (suggested 0.2.1, additive; `DESCRIPTION` is still 0.2.0), run the full suite and `R CMD check`, commit, push, release. Then wait for the r-universe WASM rebuild (mrpheus is about 27 MB, so the first load grows only by these few KB). |
+| **Not verified** | The pkgdown site build (`pkgdown::check_pkgdown()` finds no index problems). A real mrpheus build with `prepare_psg()` output on a real recording. The full suite and `R CMD check` pass on Lucas's machine for the Phase 0 commit, and in a sandbox for the later changes. |
+| **Needed to release** | Lucas: version (not chosen yet; `DESCRIPTION` is still 0.2.0; the unreleased changes now include changes to existing channel typing, so 0.2.1 or 0.3.0 is his call), commit the pending changes, run the full suite and `R CMD check`, push, release. Then wait for the r-universe WASM rebuild (mrpheus is about 27 MB, so the first load grows only by these few KB). |
 | **How to tell it is live** | `"compute_spo2" %in% getNamespaceExports("mrpheus")` on the installed r-universe build. In hypnos the metrics CSV carries `mrpheus_version`. |
 
 **Wiring in hypnos, once live** (until then hypnos keeps its own copy, and `test-spo2-mrpheus.R` keeps the two equal whenever the installed mrpheus has the functions):
@@ -49,5 +49,5 @@ A living record, not a dated work log. Hephaestus adds an entry when a function 
 
 ## Related, not wiring
 
-- **mrpheus `read_edf()`** (`R/read_edf.R`, lines 51 to 53) asks edfReader for `physicalMinimum`, `physicalMaximum` and `prefiltering`; edfReader names them `physicalMin`, `physicalMax` and `preFilter`, so `rec$channels` silently lacks `phys_min`, `phys_max` and `prefilter`. Not fixed. hypnos reads edfReader's header directly, so it works either way and needs no change when this is fixed.
+- **mrpheus `read_edf()`** asked edfReader for `physicalMinimum`, `physicalMaximum` and `prefiltering` (named `physicalMin`, `physicalMax` and `preFilter`), so `rec$channels` silently lacked `phys_min`, `phys_max` and `prefilter`, and `rec$duration_s` was `numeric(0)` (it used `hdr$nrOfRecords`; the field is `nRecords`). Fixed in mrpheus (not yet committed or released), with tests. hypnos reads edfReader's header directly and uses only `rec$channels$label` and `$sample_rate` from `read_edf()`, so it needs no change. `read_edf()` now also says so when a file is empty or its header cannot be read.
 - **mrpheus `detect_apneas()` and `compute_odi()`** are stubs that already take an `spo2_channel`. When they are implemented they should use the same dropout rule (a zeroed dropout looks like a desaturation); `compute_spo2()` is the place to start from.
