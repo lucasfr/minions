@@ -9,6 +9,8 @@
 
 ## Status
 
+**Latest (2026-12-07).** Lucas ran the full test suite on his machine after the last change (the `E1`/`E2` EOG rule) and reported that all tests passed; he did not say whether `devtools::check()` was run after the later changes. His `git status` then showed `main` ahead of `origin/main` by 3 commits and four files modified and not staged (`NEWS.md`, `R/prepare_psg.R`, `man/prepare_psg.Rd`, `tests/testthat/test-prepare_psg-types.R`): the `E1`/`E2` change. A commit and push block was given. The version is still 0.2.0 and Lucas does not want it bumped yet. Phase 1 has not been started. The sections below are in date order and the figures in them are as of their date.
+
 All four items are done and checked in a sandbox, not on Lucas's machine. In the sandbox (R 4.3.3, Ubuntu 24.04; gsignal, edfReader 1.2.1 and lightgbm from CRAN) the full testthat suite gives:
 
 | Tree | Files | Tests | Expectations | Failed | Errors | Skipped | Warnings |
@@ -160,7 +162,7 @@ Lucas asked for the items noted above and in the first follow-up to be fixed bef
 
 **Tests and checks (sandbox).** New: `test-read_edf.R`, `test-compute_ahi.R`, `helper-edfplus.R` (the EDF+ writer, moved out of `test-read_annotations.R`), plus additions to `test-prepare_psg-types.R` and `test-read_annotations.R`. Each new rule put back out one at a time fails a test (one harness mistake, mutating the roxygen comment instead of the default argument, was found and fixed on the way; the unevidenced `abdo` mutation survived and was removed). Suite: 26 files, 374 tests, 952 expectations, 0 failures, 0 skipped. `R CMD check --no-manual --ignore-vignettes`: tests OK, Rd usage, cross-references and contents OK, Status 1 WARNING (sandbox locale) and 1 NOTE (installed size). `R CMD build` with vignettes: "creating vignettes ... OK". `pkgdown::check_pkgdown()`: no problems. The 11 files changed in the last batch were compared byte for byte with the tested copy on Lucas's disk: identical.
 
-**Not verified.** Nothing run in WebAssembly; the pkgdown site itself was not built; the README, `_pkgdown.yml`, `sleep-staging.Rmd`, `test-read_annotations.R`, `helper-edfplus.R`, `compute_hrv_sleep.R` and the three small Rd pages changed in the first batch were not compared byte for byte (Lucas runs the suite on his machine); SpO2 and pulse patterns are checked against montage tables, not real files.
+**Not verified.** Nothing run in WebAssembly; the pkgdown site itself was not built; the README, `_pkgdown.yml`, `sleep-staging.Rmd`, `test-read_annotations.R`, `helper-edfplus.R`, `compute_hrv_sleep.R` and the three small Rd pages changed in the first batch were not compared byte for byte (Lucas's own suite run covers them: all tests passed on his machine); SpO2 and pulse patterns are checked against montage tables, not real files.
 
 **Decisions delegated to Hephaestus** (Lucas: "I am happy to go with your judgment").
 
@@ -169,8 +171,34 @@ Lucas asked for the items noted above and in the first follow-up to be fixed bef
 
 **Noticed, not fixed.** hypnos `channels.js` `autoPick()` says its EOG and EMG patterns are the same as mrpheus's; they are now behind (no `E1`/`E2`, and an `EMG Leg` label can still be its default EMG). Recorded in `pending-wiring.md`; hypnos was not changed. The version suggestion in `pending-wiring.md` was 0.2.1 and is now open.
 
+## Phase 1, step 1 (2026-12-07): `detect_arousals()`
+
+Lucas asked for Phase 1 to be implemented. Phase 1 is four functions (`detect_arousals()`, a real `detect_apneas()` with AHI and ODI, `detect_plms()`, a real `compute_hrv_sleep()`), each needing its own design, tests and documentation, so they are being done one at a time in the roadmap's order, each finished and checked before the next. **This step is arousals only; the other three are not started.** Not committed.
+
+**Decisions made by Hephaestus** (Lucas had not answered the roadmap's open decisions; he has said before that he is happy to go with this minion's judgment, and each can be changed):
+
+- Default hypopnea rule, for the apnea step: AASM recommended (30% drop with at least 3% desaturation or an arousal), with 4% as an option.
+- Manual version: Version 3 (AASM, February 2023). The rules implemented were checked against secondary sources quoting version 2.1 (the manual itself is paywalled); the AASM site confirms version 3 is current. The v3 summary of updates adds a recommended rule on arousals just before a transition to wake, which is not implemented.
+- PLM criteria, for a later step: AASM, not WASM.
+- Validation data stays out of the repo, in `data-raw/` scripts only (no NSRR subset in CI).
+
+**Rule checked against public sources** (AASM and papers quoting it): an abrupt shift of EEG frequency including alpha, theta and/or frequencies above 16 Hz but not spindles, lasting at least 3 s, with at least 10 s of stable sleep before it; in REM, a concurrent increase of submental EMG lasting at least 1 s; arousal index is arousals per hour of sleep. The 15 s upper limit is the 1992 ASDA definition, kept as an argument.
+
+**Design.** `R/detect_arousals.R`, base R plus the existing dependencies (`stats::mvfft`, `runmed`; no new package). Overlapping 1 s windows (hop 0.5 s) on the continuous EEG from `.psg_signal()`; power in 8-11 Hz and 16-30 Hz (spindle range 11-16 Hz left out) against its running median over 60 s; flagged windows become runs, joined over gaps up to 1 s, runs under 3 s dropped before any joining, events under 10 s apart joined, then dropped if they start in wake or unscored epochs, lack 10 s of sleep before them, or exceed 15 s; REM events need the submental EMG to rise (RMS at least twice its running median for at least 1 s, measured with half-second windows). Output: an events table, a summary with the arousal index, and the index by stage. Every threshold is an argument. The help page, the README and NEWS say it is **experimental and not validated**, and the function says so once per session.
+
+**A design mistake found by the tests.** Event ends were first taken as window starts plus one window, which stretched a 5 s burst to 4 s of measured duration on one side and inflated a short burst on the other; flagged windows switch on at about half overlap, so the neutral choice is the centres of the first and last flagged window. The EMG increase was first measured with 1 s windows, which stretched a 0.5 s burst past the 1 s minimum; it now uses windows half as long as `emg_min_s`.
+
+**Tests and checks (sandbox).** `test-detect_arousals.R`: 15 tests, 52 expectations, synthetic recordings (1.5 Hz delta background, 10 Hz bursts that are arousals, 13 Hz bursts that are spindles and must not count, EMG bursts for the REM rule, a missing sample). Each of 20 rules put back out one at a time fails a test; two survived at first (a timing tolerance that hid a half-second shift, and the wake-onset check, which is only observable when an event starts exactly at a wake epoch) and are now covered. Full suite: 27 files, 390 tests, 1007 expectations, 0 failures. `R CMD check --no-manual --ignore-vignettes`: tests OK, Rd usage and code/documentation checks OK, Status 1 WARNING (sandbox locale) and 1 NOTE (installed size). `pkgdown::check_pkgdown()`: no problems. The seven new or changed files (`R/detect_arousals.R`, `man/detect_arousals.Rd`, `tests/testthat/test-detect_arousals.R`, `NAMESPACE`, `_pkgdown.yml`, `README.md`, `NEWS.md`) were compared byte for byte with the tested copy on Lucas's disk: identical.
+
+**Not verified, and the main limit.** No expert-scored recording was available, so the defaults are untested and agreement with human scoring is unknown; the roadmap's validation plan (event-level overlap F1, index-level ICC and Bland-Altman against NSRR-scored data) has not been started. The detector was only run on synthetic signals, not on a real night. Not run in WebAssembly. Not implemented: the v3 rule on arousals before a transition to wake, and artefact, K-complex and delta-wave exclusions. hypnos does not call it, so `pending-wiring.md` is unchanged.
+
+**Next in the roadmap:** the real `detect_apneas()` (uses these arousals and `compute_spo2()`; then `compute_ahi()` by stage and position and `compute_odi()`), then `detect_plms()`, then `compute_hrv_sleep()`.
+
 ## For Lucas
 
-1. Run the full suite and `devtools::check()`, then commit the pending changes (nothing from the two follow-ups is committed unless you have done it).
-2. Optional: try `read_annotations()` on one real NSRR XML when you have access to one.
+1. Commit and push. The `E1`/`E2` change (the four files above) is uncommitted and `main` is 3 commits ahead of `origin/main`; the hypnos comment (`analysis.R`) and the two minions files (`logs/pending-wiring.md` and this log) are separate commits in their own repos.
+2. Optional: try `read_annotations()` on one real NSRR XML when you have access to one; update the EOG and EMG defaults in hypnos `channels.js` (see `pending-wiring.md`).
 3. Version and release stay with you.
+4. Phase 1 is not started. The four open decisions in the roadmap (default hypopnea rule, AASM manual version, PLM criteria, where validation data lives) come first.
+
+The roadmap log (`2026-11-30-morpheus-mrpheus-psg-metrics-roadmap.md`) is not in the `/Users/lucasfranca/.../minions` clone, where this log and `pending-wiring.md` were edited; it was written in the `/Users/lucas/.../minions` clone. Reconcile the two clones before committing, so the logs do not diverge.
