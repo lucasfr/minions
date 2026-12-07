@@ -109,14 +109,35 @@ Not affected, so `pending-wiring.md` was not changed.
 
 ## Not done or not verified
 
-- Not run on Lucas's machine; not run in WASM; vignettes not built; pkgdown not built.
+- Suite and `R CMD check` confirmed passing on Lucas's machine for the committed state (before the follow-up below); not run in WASM; vignettes not built; pkgdown not built.
 - NSRR XML layouts are from third-party code and a forum post, not NSRR's schema or a real file; the EDF+ reader was only tried on files from the test writer. A real NSRR XML and a real EDF+ annotation file should be tried once, outside the repo.
-- Default label patterns for the seven new types are not checked against any dataset.
+- Default label patterns for the seven new types were not checked against any dataset when first written; see the follow-up below.
 - I installed `r-cran-xml2` in the sandbox by mistake in the first install line; the package does not use it (`DESCRIPTION` Imports are unchanged and `R CMD check` finds no undeclared imports).
+
+## Follow-up (2026-12-07): real-file check, pattern review, documentation
+
+**Confirmed by Lucas.** The suite and `R CMD check` pass on his machine for the Phase 0 commit (`✨ feat: add PSG channel types and read_annotations() (roadmap phase 0)`, pushed).
+
+**`read_annotations()` on a real EDF+ file.** Public Sleep-EDF Expanded hypnogram `ST7022JM-Hypnogram.edf` (PhysioNet, open access), kept outside the repo. 148 rows; first onset 0; onsets chain with the previous duration; durations are multiples of 30 s; types `Sleep stage W`, `1`, `2`, `3`, `4`, `R` (counts 22, 30, 52, 29, 5, 10, summing to 148); 7.87 h scored. No code change. The first attempt failed because the download was a 0-byte file; `read_annotations()` then gave the cryptic error "missing value where TRUE/FALSE needed" (from edfReader's header read), see below. The NSRR XML half is still tested on synthetic files only; no open sample was found (NSRR needs approved access).
+
+**Pattern review.** Checked the defaults against the channel labels of a local full-night recording (not in any repo) and against NSRR's public SHHS documentation (montage and equipment pages) and the PhysioNet SHHS pages. Typing was as intended for flow, belts, leg, position and snore channels. Misses found and fixed (Lucas approved all three):
+
+- `airflow_pattern` adds `New ?Air|NEW ?AIR|New A/F`: in SHHS-1 channel 17 is the ProTech thermistor and sites spelled it "NEW AIR", "NEWAIR", "New Air" or "new A/F"; these were typed `OTHER`.
+- `pulse_pattern` adds `H\\.R`: the SHHS heart rate channel `H.R.` was typed `OTHER`.
+- `effort_pattern` adds `RIP`: signals derived from the respiratory belts (for example a belt sum) were typed `OTHER`; a label with both `RIP` and `Flow` is still `AIRFLOW`.
+
+These only change labels that were `OTHER` before. Not changed: the SHHS `SOUND` channel (the documentation does not say it is a snore signal); `Fp1`, `Fp2`, `P3`, `P4`, `Cz` and the reference channels `A1`, `A2` are not matched by `eeg_pattern` and stay `OTHER` (old behaviour; widening it would change old outputs and the default channel lists of the EEG functions); `Resp oro-nasal` (Sleep-EDF) stays `OTHER`, since no default pattern matches it. SpO2 and pulse labels from a real recording were not available locally, so those two patterns are checked against SHHS documentation only.
+
+**Documentation.** `?prepare_psg` (`man/prepare_psg.Rd` regenerated with roxygen2 8.1.1 in a scratch copy, only this page taken) gains a guidance paragraph: check `psg$channel_map`, override patterns, the SHHS spellings covered, `OX STAT` stays `OTHER`, patterns match anywhere in the label so anchor them when needed. `vignettes/getting-started.Rmd` lists the types and shows the airflow and SpO2 patterns; `vignettes/sleep-staging.Rmd` printed `Resp oro-nasal` as `RESP`, which neither the old nor the new defaults produce, so the printed table now says `OTHER` (only that cell was changed; the rest of the printed table was not rerun); `README.md` mentions the typing and `read_annotations()` and lists `read_annotations.R`; `NEWS.md` updated.
+
+**Tests and checks.** Three tests added to `test-prepare_psg-types.R` (SHHS spellings, the literal dot in the heart rate pattern, belt-derived signals). Each new alternative removed from its default makes a test fail, and so does an unescaped dot. The first mutation run mutated the roxygen comment instead of the default argument (the same string appears twice) and wrongly showed survivors; the harness was fixed and rerun. Sandbox suite on the final tree: 24 files, 351 tests, 900 + 4 = 904 expectations, 0 failures; `R CMD check --no-manual --ignore-vignettes`: tests OK, Rd usage, cross-references and contents OK, Status 1 WARNING (sandbox locale) and 1 NOTE (installed size), as before. The seven changed files on Lucas's disk were compared byte for byte with the tested copy: identical. Not committed.
+
+**Files changed after the Phase 0 commit:** `R/prepare_psg.R`, `man/prepare_psg.Rd`, `tests/testthat/test-prepare_psg-types.R`, `vignettes/getting-started.Rmd`, `vignettes/sleep-staging.Rmd`, `README.md`, `NEWS.md`.
+
+**Noticed, not fixed.** `read_annotations()` gives an unhelpful error on an empty or non-EDF file instead of saying so.
 
 ## For Lucas
 
-1. Run the full suite and `R CMD check` on your machine; expect 24 files, 348 tests, 900 expectations, 0 failures if your environment matches.
-2. Look at the default patterns in `prepare_psg()`.
-3. Try `read_annotations()` on one real NSRR XML and one real EDF+ file.
-4. Commit, version and release stay with you.
+1. Commit the follow-up changes (not committed).
+2. Optional: try `read_annotations()` on one real NSRR XML when you have access to one.
+3. Version and release stay with you.
