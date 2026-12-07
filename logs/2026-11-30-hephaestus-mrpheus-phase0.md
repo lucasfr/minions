@@ -162,11 +162,15 @@ Lucas asked for the items noted above and in the first follow-up to be fixed bef
 
 **Not verified.** Nothing run in WebAssembly; the pkgdown site itself was not built; the README, `_pkgdown.yml`, `sleep-staging.Rmd`, `test-read_annotations.R`, `helper-edfplus.R`, `compute_hrv_sleep.R` and the three small Rd pages changed in the first batch were not compared byte for byte (Lucas runs the suite on his machine); SpO2 and pulse patterns are checked against montage tables, not real files.
 
-**Noticed, not fixed.** `E1` and `E2` (the AASM EOG names, used by CHAT and WSC) are not matched by `eog_pattern`, so those recordings have no EOG channel for `stage_epochs()` by default; widening it would change old outputs. The version in `pending-wiring.md` was 0.2.1 and is now open.
+**Decisions delegated to Hephaestus** (Lucas: "I am happy to go with your judgment").
+
+- `E1` and `E2` are now matched by `eog_pattern` as whole words (`E1`, `E1:M2`, `E2-M1` yes; `AE1`, `E10`, `E12`, `SE2` no; `EEG E1` stays `EEG` because EEG is tested first). They are the AASM EOG names and the CHAT and WSC montages use them. Only labels that were `OTHER` change; for such recordings `stage_epochs()` now uses the EEG and EOG model by default and `preprocess_psg()` band-passes the channels as EOG, which changes their staging. hypnos passes exact patterns and is unaffected. Tests and NEWS added; each part of the rule (the alternative, the start anchor, the end anchor, E2) put back out fails a test. Suite then: 26 files, 375 tests, 955 expectations, 0 failures (sandbox).
+- `Sound` and `SOUND` stay typed `SNORE`.
+
+**Noticed, not fixed.** hypnos `channels.js` `autoPick()` says its EOG and EMG patterns are the same as mrpheus's; they are now behind (no `E1`/`E2`, and an `EMG Leg` label can still be its default EMG). Recorded in `pending-wiring.md`; hypnos was not changed. The version suggestion in `pending-wiring.md` was 0.2.1 and is now open.
 
 ## For Lucas
 
 1. Run the full suite and `devtools::check()`, then commit the pending changes (nothing from the two follow-ups is committed unless you have done it).
 2. Optional: try `read_annotations()` on one real NSRR XML when you have access to one.
-3. Decide on `E1`/`E2` in `eog_pattern`.
-4. Version and release stay with you.
+3. Version and release stay with you.
