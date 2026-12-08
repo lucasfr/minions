@@ -5,11 +5,11 @@
 **Chat:** HEPHAESTUS - mrpheus Phase 1 steps 2 to 4 (title proposed; Lucas applies it from the chat menu)
 **Continues:** `2026-11-30-hephaestus-mrpheus-phase0.md` (Phase 0 and the Phase 1 step 1 section, `detect_arousals()`), `2026-11-30-morpheus-mrpheus-psg-metrics-roadmap.md` (the plan; see the note at the end about where that file is)
 **Repo touched:** `mrpheus` (working tree, not committed). Read only: `hypnos`.
-**Requested by Lucas:** "Please implement them and leave any testing for later." So the code and docs are written and **no tests were written**. This log is the handoff for the testing.
+**Requested by Lucas:** "Please implement them and leave any testing for later." So the code and docs were written first and **no tests were written then**; the tests were written in a later run (see "Tests").
 
 ## Status in one paragraph
 
-`detect_apneas()` (real), `summarise_ahi()` (new), `compute_odi()` (real), `detect_plms()` (new) and `compute_hrv_sleep()` (real) are written, documented and exported, and are in Lucas's working tree, not committed. They were run on synthetic signals with known events and gave sensible results, but there are **no tests for them**, they are **not validated** against any expert scoring, and the final check of the files on disk was **not finished** (see "Not verified"). Everything is marked experimental in the help pages, README, `DESCRIPTION`, pkgdown and NEWS, and each function says so once per session.
+`detect_apneas()` (real), `summarise_ahi()` (new), `compute_odi()` (real), `detect_plms()` (new) and `compute_hrv_sleep()` (real) are written, documented and exported, and are in Lucas's working tree, not committed. They were run on synthetic signals with known events and gave sensible results, and since then have synthetic-signal tests (see "Tests"); they are **not validated** against any expert scoring. Lucas's own `devtools::check()` (as CRAN, vignettes rebuilt) and `devtools::test()` passed on his machine on 2026-12-08, with the same 996 expectations as the sandbox (see "Not verified"). Everything is marked experimental in the help pages, README, `DESCRIPTION`, pkgdown and NEWS, and each function says so once per session.
 
 ## What exists
 
@@ -61,14 +61,28 @@ A smoke run in the sandbox on synthetic signals (script was in `/tmp`, **not sav
 
 ## Not verified
 
-- **The files on Lucas's disk were not compared byte for byte with the tested copy.** All 15 were written from the same text, and 13 were copied back, but the comparison was not run; the two edited test files were not copied back after editing.
-- **`R CMD check` was started in the sandbox on the final copy but its result was not read.**
+- **Resolved 2026-12-08.** Lucas ran `devtools::check()` on his machine (`--as-cran`, vignettes rebuilt, examples and tests run): 0 errors, 0 warnings, 0 notes, Status OK; and `devtools::test()`: FAIL 0, WARN 0, SKIP 0, PASS 996, the same expectation count as the sandbox suite. The files were still not compared byte for byte, but the code and documentation consistency check and the identical count show the disk state matches the tested copy.
+- The new test files were written to Lucas's disk from the sandbox copy. Four files (`R/detect_apneas.R`, `R/detect_plms.R`, `NEWS.md`, `test-compute_hrv_sleep.R`) were compared byte for byte afterwards and are identical; the other five test files and the helper were not, so Lucas's `devtools::test()` is the check (expect 32 files, 492 tests, 1374 expectations).
 - Not run in WebAssembly. Run time on a full night was not measured; `.causal_quantile()` loops once per window (about 29,000 windows for 8 hours at a 1 s step) and the PLM amplitude has about 290,000 windows per leg, so check the time before using these in hypnos.
 - Everything is unvalidated: no expert-scored recording was available. The roadmap's validation plan (event-level overlap F1, index-level ICC and Bland-Altman against scored data) has not been started, and `read_annotations()` has not been run on a real NSRR XML.
 
-## To pick up: write the tests
+## Tests (written 2026-12-08)
 
-`R CMD check` and `devtools::test()` first, on Lucas's machine, to confirm the disk state. Then write tests in the style of `test-detect_arousals.R` (synthetic recordings built in the test file, a builder helper, each rule put back out one at a time with a harness in `/tmp` to confirm a test fails; do not save the harness). The set-ups above are the fixtures. Suggested files and the rules each must pin:
+Written in a later run, in the style of `test-detect_arousals.R`: synthetic recordings built in the tests (shared builders for breathing, SpO2, staging and the psg in `tests/testthat/helper-resp-fixtures.R`; the leg EMG, ECG and position builders are in the files that use them). Files: `test-detect_apneas.R`, `test-summarise_ahi.R`, `test-compute_odi.R`, `test-detect_plms.R`, `test-compute_hrv_sleep.R`.
+
+**Results in the sandbox.** The five files: 104 tests, 378 expectations. Whole suite: 32 files, 492 tests, 1374 expectations, 0 failures (it was 27, 388 and 996). `R CMD check` in the sandbox: tests OK, code and documentation check OK. `pkgdown::check_pkgdown()`: no problems. About 120 mutations were run, each putting one rule back out and expecting a test to fail; every one is caught except two equivalent ones (below). Not yet run on Lucas's machine.
+
+**What the tests found and changed.**
+- `arousals = 5`, `events = 5` and `respiratory_events = 5` failed with R's "$ operator is invalid for atomic vectors". `detect_apneas()`, `summarise_ahi()` and `detect_plms()` now share an internal `.events_table()` that gives a clear message.
+- `.running_median()` returned a stray `k` attribute from `stats::runmed()`; it now returns a plain numeric vector.
+- Three redundant pieces of code were removed because the mutation run showed they never changed a result: a wake-event filter in `summarise_ahi()` (the group masks already exclude wake epochs) and duplicate "channel not in the map" checks in `compute_odi()` and `detect_plms()` (`.psg_signal()` gives the same message).
+- Equivalent mutants left as they are: the `if (nrow(lm) >= min_series)` guard in `detect_plms()` (only an early exit) and the linear detrend in `.rr_band_power()` (the Hann taper already removes a linear ramp from the LF and HF bands, so the powers are identical with and without it).
+
+**Behaviour the tests document but that was not changed.** An unplugged, flat airflow channel reads as an apnea. A total drop of 8 to 10 s is classed a hypopnea candidate, not an apnea, because 4 s windows leave too few windows at 90% (so it needs a desaturation or an arousal to be scored). Two apneas joined across a gap of about 6 s by a larger `merge_gap_s` become one event that is half apnea windows, so a hypopnea candidate. These follow from the amplitude-window design and are worth revisiting when validating.
+
+The checklist below was the specification; it is kept as a record of what the tests pin.
+
+(Original text) Lucas's `devtools::check()` and `devtools::test()` already passed on 2026-12-08, so start by writing tests in the style of `test-detect_arousals.R` (synthetic recordings built in the test file, a builder helper, each rule put back out one at a time with a harness in `/tmp` to confirm a test fails; do not save the harness). The set-ups above are the fixtures. Suggested files and the rules each must pin:
 
 **`test-detect_apneas.R`**
 - Apnea vs hypopnea: a 95% drop of 10 s or more is an apnea; a 50% drop is a hypopnea candidate; a drop under 10 s is nothing (also `min_duration_s`); `apnea_share` and `apnea_threshold` change the call.
@@ -104,10 +118,12 @@ Also add tests for the helpers worth pinning on their own (`.join_runs()`, `.cau
 - HRV: `detect_qrs()` returns indices relative to its filtered signal (the filter delay is unresolved), which does not matter for intervals but could shift beats between epochs by about 0.1 s; frequency-domain values need stretches of one stage of at least 2 minutes, which a night with frequent stage changes may not have.
 - The `compute_odi()` definition (seconds at least 3 points below the 90th percentile of the previous 2 minutes, 10 to 180 s) is the common clinical one, not AASM.
 - Dependencies: base R plus the existing ones only (`stats`, `rlang`, `cli`, `tibble`, `gsignal` through `detect_qrs()`). Nothing new for WebAssembly.
+- After `devtools::test()`, R prints four "closing unused connection" warnings for temporary `.edf` files. They come from the bad-file tests in `test-read_edf.R` and `test-read_annotations.R` (a text file and a truncated header): edfReader leaves its file connection open when `readEdfHeader()` fails. Cosmetic (the suite reports WARN 0), but a user who calls `read_edf()` or `read_annotations()` on a bad file may see it too. A cheap fix would be to check the file size and first bytes before calling edfReader.
 
 ## Commit state and what Lucas needs to do
 
 - Not committed. The commit block for these files was given in the chat: one commit, `✨ feat: implement detect_apneas(), compute_odi(), detect_plms() and compute_hrv_sleep() (experimental)`, covering the 15 files listed above. `NEWS.md` also holds the arousals step and the earlier changes, so commit those first if they are still uncommitted.
+- The tests (the five test files and `helper-resp-fixtures.R`) and the small code changes they led to (`R/detect_apneas.R`, `R/detect_plms.R`, and the `NEWS.md` text) are also uncommitted. Add them to the same commit, or commit them separately as `✅ test: add tests for detect_apneas, summarise_ahi, compute_odi, detect_plms and compute_hrv_sleep`.
 - hypnos does not call any of these functions, so `pending-wiring.md` is unchanged.
 - Version stays 0.2.0 by Lucas's choice; the NEWS heading is still "development version".
 
