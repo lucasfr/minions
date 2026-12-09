@@ -57,7 +57,27 @@ Helpers reused (no new package): `.psg_signal()`, `.check_staging()`, `.events_t
 - Not run in WebAssembly. Run time on a full night not measured; `compute_rswa()` makes about 580,000 0.1 s windows for 8 h, `detect_rems()` and `compute_swa()` are lighter.
 - Nothing validated against reference data or another implementation; no real recording was used.
 
-## To pick up: write the tests
+## Tests (written 2026-12-09)
+
+Written in a later run, in the style of the Phase 1 tests: synthetic recordings built in the test files (shared builders for the psg, SpO2 and staging in `tests/testthat/helper-resp-fixtures.R`; the EEG, spindle, EOG, EMG and SpO2 builders are in the files that use them), no saved harness. Files: `test-compute_swa.R`, `test-compute_spindle_density.R`, `test-compute_so_spindle_coupling.R`, `test-detect_rems.R`, `test-compute_rswa.R`, `test-compute_hypoxic_burden.R`.
+
+**Results in the sandbox.** The six files: 77 tests, 290 expectations, 0 failures. Whole suite: 38 files, 569 tests, 1664 expectations, 0 failures (it was 32, 492 and 1374). `pkgdown::check_pkgdown()`: no problems. 112 mutations (each rule of the six functions put back out one at a time) were run; 7 survived the first pass: six were gaps in the tests (now covered and re-run) and one was dead code (removed). Written into the laptop clone (`/Users/lucas/...`); five of the changed files (`R/compute_swa.R`, `R/detect_rems.R`, `NEWS.md`, `test-compute_so_spindle_coupling.R`, `test-compute_hypoxic_burden.R`) were compared byte for byte with the tested copy and are identical; the other four test files were not compared. Not yet run on Lucas's machine.
+
+**What the tests found and changed.**
+- `compute_swa()` gave every hour the same `nrem_minutes` and `mean_swa`: inside the `tibble()` call, the column `hour` hid the vector `hour` used by the next column. Fixed by renaming the outer variable (`hr_of`).
+- `detect_rems()` had a redundant `abs()` on the amplitude (a maximum minus a minimum is never negative); removed.
+
+**Behaviour the tests document.**
+- Sustained activity near 3.5 times the background also registers as phasic in `compute_rswa()` (its fluctuations pass 4 times the background); pinned by a test so it stays visible.
+- The Butterworth band-pass used by `detect_rems()` becomes ill-conditioned for very narrow or very low bands (a 0.01 Hz high-pass, or 0.3 to 1 Hz, fails with "computationally singular"); the tests keep to 0.3 to 2 Hz or wider. This is a property of `bandpass_filter()` and worth a guard.
+- `detect_rems()` measures a swing as 0.8 to 1.0 of its nominal size after filtering and decimation, and counts a saccade and an abrupt return as two events; the fixtures return slowly so each saccade is one event.
+- The hypoxic burden window includes both end points (a window of -10 to 40 s is 51 s).
+
+**Not pinned.** `highpass_hz` in `detect_rems()` and the decimation (`target_rate_hz`), which only change speed or an untested edge, and the exact edge shift of half a sample in event timing.
+
+The checklist in the "To pick up: write the tests" section below is now done; Phase 3, validation and the other open items are unchanged.
+
+## To pick up: write the tests (done 2026-12-09, see above)
 
 Same method as for Phase 1: synthetic recordings built in the tests (reuse `tests/testthat/helper-resp-fixtures.R` builders where they fit), each rule put back out one at a time to confirm a test fails. The smoke fixtures above are the starting point. Rules each file should pin:
 
